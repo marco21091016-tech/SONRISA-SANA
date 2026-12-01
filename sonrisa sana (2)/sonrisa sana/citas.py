@@ -1,4 +1,3 @@
-
 import customtkinter as ctk
 from tkinter import ttk, messagebox, simpledialog
 from datetime import date, datetime, time
@@ -816,6 +815,67 @@ def confirmar_cita(id_cita):
 
         # Guardar la confirmacion, historial y notificacion
         # dentro de la misma transaccion.
+
+        conexion.commit()
+
+    except Exception:
+        conexion.rollback()
+        raise
+
+    finally:
+        conexion.close()
+
+
+
+# ============================================================
+# RF-09 - REGISTRAR INASISTENCIA
+# Restauracion de funcionalidad original - U4-E3
+# ============================================================
+
+def registrar_inasistencia(id_cita):
+
+    conexion = conectar()
+
+    try:
+        cur = conexion.cursor()
+
+        cur.execute("""
+            SET NOCOUNT ON;
+            DECLARE @cambios TABLE (IdCita int);
+            UPDATE dbo.Cita
+            SET Estado = 'No asistio'
+            OUTPUT inserted.IdCita INTO @cambios
+            WHERE IdCita = ?
+              AND Estado IN ('Pendiente', 'Confirmada')
+              AND (
+                  FechaCita < CAST(SYSDATETIME() AS date)
+                  OR (
+                      FechaCita = CAST(SYSDATETIME() AS date)
+                      AND HoraCita < CAST(SYSDATETIME() AS time)
+                  )
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM dbo.EstadoAtencionCita
+                  WHERE IdCita = ?
+                    AND EstadoAtencion IN (
+                        'En espera',
+                        'En atencion',
+                        'Finalizada'
+                    )
+              );
+            SELECT COUNT(*) FROM @cambios;
+        """, (id_cita, id_cita))
+
+        while cur.description is None:
+            if not cur.nextset():
+                raise RuntimeError("No se pudo verificar la inasistencia.")
+
+        if cur.fetchone()[0] != 1:
+            raise ValueError(
+                "La cita no es elegible: "
+                "comprueba fecha, estado y atencion."
+            )
 
         conexion.commit()
 
@@ -2057,34 +2117,6 @@ class PanelCitas(ctk.CTkFrame):
 
 
 # ============================================================
-# EJECUCION INDEPENDIENTE
-# ============================================================
-
-if __name__ == "__main__":
-
-    ctk.set_appearance_mode("light")
-    ctk.set_default_color_theme("blue")
-
-    ventana = ctk.CTk()
-
-    ventana.title(
-        "Sonrisa Sana | Gestion de citas"
-    )
-
-    ventana.geometry("1250x760")
-    ventana.configure(fg_color=NEGRO)
-
-    panel = PanelCitas(ventana)
-    panel.pack(
-        fill="both",
-        expand=True
-    )
-
-    ventana.mainloop()
-
-
-
-# ============================================================
 # SONRISA SANA - RF-05
 # CONFIRMACION Y NOTIFICACION INTERNA AL PACIENTE
 # ============================================================
@@ -2137,3 +2169,30 @@ def _accion_confirmar_rf05(self):
 
 # Conservar la clase original PanelCitas
 PanelCitas.accion_confirmar = _accion_confirmar_rf05
+
+
+# ============================================================
+# EJECUCION INDEPENDIENTE
+# ============================================================
+
+if __name__ == "__main__":
+
+    ctk.set_appearance_mode("light")
+    ctk.set_default_color_theme("blue")
+
+    ventana = ctk.CTk()
+
+    ventana.title(
+        "Sonrisa Sana | Gestion de citas"
+    )
+
+    ventana.geometry("1250x760")
+    ventana.configure(fg_color=NEGRO)
+
+    panel = PanelCitas(ventana)
+    panel.pack(
+        fill="both",
+        expand=True
+    )
+
+    ventana.mainloop()
